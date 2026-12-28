@@ -1517,6 +1517,7 @@ AppFrame {
             z: stackMotion.pushing ? 0 : 2
             color: stackMotion.ground
             radius: stackMotion.corner
+            GlassPane {}
             transform: Translate { id: oldMove }
             ShaderEffectSource {
                 id: oldShot
@@ -1537,6 +1538,7 @@ AppFrame {
             height: stackMotion.height
             color: stackMotion.ground
             radius: stackMotion.corner
+            GlassPane {}
             transform: Translate { id: newMove }
             ShaderEffectSource {
                 id: newShot
@@ -1671,6 +1673,7 @@ AppFrame {
             Rectangle {
                 anchors.fill: parent
                 color: Theme.navGround
+                GlassPane {}
             }
 
             // The panel slides out from under the rail with its content (S3).
@@ -2494,6 +2497,7 @@ AppFrame {
         Layout.preferredWidth: root.readerMinimumWidth
         // Islands: the frame draws the island ground under it.
         color: root.islands ? "transparent" : Theme.canvas
+        GlassPane { visible: !root.islands }
         Loader {
             anchors { left: parent.left; right: parent.right; top: parent.top }
             active: parent.visible

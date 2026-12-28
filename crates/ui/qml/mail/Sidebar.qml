@@ -69,10 +69,10 @@ T.Pane {
     Accessible.name: qsTr("Mailboxes")
 
     background: Item {
-        Rectangle {
+        NavGround {
             anchors { fill: parent; topMargin: root.islandGap; bottomMargin: root.islandGap; rightMargin: root.islandGap }
             radius: root.island ? Theme.radiusMd : 0
-            color: root.island ? Theme.island : Theme.navGround
+            ground: root.island ? Theme.island : Theme.navGround
         }
         Separator {
             visible: !root.island && !root.fill
@@ -283,7 +283,7 @@ T.Pane {
             Rectangle {
                 id: fadeEdge
                 parent: scroll
-                visible: scroll.contentHeight > scroll.height && !scroll.atYEnd
+                visible: scroll.contentHeight > scroll.height && !scroll.atYEnd && !Glass.navOn
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                 height: 24
                 z: 1

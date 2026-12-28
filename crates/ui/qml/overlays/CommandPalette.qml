@@ -231,7 +231,7 @@ T.Popup {
                 // itself, not its content, so they stay at the edges.
                 Rectangle {
                     parent: scroller
-                    visible: !scroller.atYBeginning
+                    visible: !scroller.atYBeginning && !Glass.menusOn
                     anchors { left: parent.left; right: parent.right; top: parent.top }
                     height: 24
                     z: 1
@@ -242,7 +242,7 @@ T.Popup {
                 }
                 Rectangle {
                     parent: scroller
-                    visible: !scroller.atYEnd
+                    visible: !scroller.atYEnd && !Glass.menusOn
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                     height: 24
                     z: 1

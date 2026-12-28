@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-Rectangle {
+NavGround {
     id: side
     objectName: "calendarWeekSidebar"
     required property date rangeStart
@@ -107,12 +107,13 @@ Rectangle {
         colorMenu.y = calendarMenu.parent.height + 4
         colorMenu.open()
     }
-    color: Theme.navGround
-    Rectangle {
+    NavGround {
         visible: side.island
         anchors { fill: parent; topMargin: side.islandGap; bottomMargin: side.islandGap; rightMargin: side.islandGap }
         radius: Theme.radiusMd
-        color: Theme.island
+        ground: Theme.island
+        // The calendar's page is solid: a week must stay easy to read.
+        around: Theme.navGround
     }
     Rectangle { visible: !side.island && !side.phoneRoot; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } width: 1; color: Theme.line }
     function moveMonth(step) {
@@ -348,7 +349,7 @@ Rectangle {
                 Rectangle {
                     id: fadeEdge
                     parent: accountsScroll
-                    visible: accountsScroll.contentHeight > accountsScroll.height && !accountsScroll.atYEnd
+                    visible: accountsScroll.contentHeight > accountsScroll.height && !accountsScroll.atYEnd && !Glass.navOn
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                     height: 24
                     z: 1

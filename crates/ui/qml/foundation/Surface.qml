@@ -32,10 +32,12 @@ Item {
         radius: root.radius
     }
 
-    Rectangle {
+    GlassFill {
         anchors.fill: parent
         radius: root.radius
-        color: root.color
+        fill: root.color
+        level: root.level
+        shown: root.shown
     }
 
     // Made the first time the surface shows, then kept, as Icon: a page that hides and shows again

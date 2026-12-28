@@ -289,6 +289,7 @@ T.Control {
     background: Rectangle {
         color: root.ground
         radius: root.island ? Theme.radiusMd : 0
+        GlassPane {}
         Separator {
             visible: !root.island && !root.readerBelow
             vertical: true
@@ -743,6 +744,7 @@ T.Control {
                         visible: !sectionHead.server
                         anchors.fill: parent
                         color: root.ground
+                        GlassPane {}
                         RowLayout {
                             anchors { left: parent.left; right: parent.right; top: parent.top }
                             anchors { leftMargin: 16; rightMargin: 16; topMargin: 10 }

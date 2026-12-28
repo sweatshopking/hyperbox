@@ -897,6 +897,7 @@ Item {
                 }
             }
         }
+        GlassSettings { appearance: root.appearance }
         // Where the thread pane sits, and the look of the panes (artboard LayoutSettings).
         SettingGroup {
             title: qsTr("Layout")

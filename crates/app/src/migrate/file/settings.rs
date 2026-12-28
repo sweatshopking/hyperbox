@@ -51,6 +51,11 @@ const FACES: &[&str] = &[
 ];
 const NOTIFY: &[&str] = &["all", "people", "nothing"];
 
+/// A slider from 0 to 100 in steps of 5.
+const PERCENT: &[i64] = &[
+    0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100,
+];
+
 /// Every setting that moves: "category/key" of the settings file, and its values.
 pub const KEYS: &[(&str, Kind)] = &[
     ("appearance/mode", Choice(&["system", "dark", "light"])),
@@ -71,6 +76,12 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("appearance/motion", Choice(&["system", "full", "reduced"])),
     ("appearance/hideTitleBar", Bool),
     ("appearance/smoothScrolling", Bool),
+    ("appearance/glassMenus", Bool),
+    ("appearance/glassSidebar", Bool),
+    ("appearance/glassPages", Bool),
+    ("appearance/glassOpacity", Number(PERCENT)),
+    ("appearance/aurora", Bool),
+    ("appearance/auroraGlow", Number(PERCENT)),
     ("appearance/font", Text),
     (
         "appearance/textSize",

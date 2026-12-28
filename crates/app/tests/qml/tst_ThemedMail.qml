@@ -14,7 +14,7 @@ Item {
     property int other: -1
     property int personal: -1
     // The theme's base style (html::THEMED): the page reads in the theme's colors.
-    readonly property string themedStyle: "html,body:not([bgcolor]):not([background]){background-color:var(--hb-surface)}"
+    readonly property string themedStyle: "html,body:not([bgcolor]):not([background]){background-color:var(--hb-paper,var(--hb-surface))}"
     property string themedPage
     property string senderPage
     Main { id: main }

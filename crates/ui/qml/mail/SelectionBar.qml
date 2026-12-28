@@ -64,6 +64,7 @@ T.Control {
     background: Rectangle {
         implicitHeight: 48
         color: Theme.pageGround
+        GlassPane {}
     }
 
     contentItem: RowLayout {

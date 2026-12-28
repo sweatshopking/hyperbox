@@ -79,6 +79,7 @@ Rectangle {
     }
 
     color: Theme.pageGround
+    GlassPane {}
 
     Flickable {
         id: flick

@@ -77,8 +77,7 @@ T.Pane {
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Apps and accounts")
 
-    background: Rectangle {
-        color: Theme.navGround
+    background: NavGround {
         Separator {
             visible: !Theme.islands
             vertical: true

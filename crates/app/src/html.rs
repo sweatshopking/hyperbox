@@ -257,7 +257,7 @@ const PLAIN: &str = "html{background:transparent;color:var(--hb-fg)}\
 // a dead link, blocked) shows neither Chromium's broken-image glyph nor its alt text: only a broken
 // image draws `::after`, and it covers the image in the card's color; the alt text stays for
 // screen readers.
-const THEMED: &str = "html,body:not([bgcolor]):not([background]){background-color:var(--hb-surface)}\
+const THEMED: &str = "html,body:not([bgcolor]):not([background]){background-color:var(--hb-paper,var(--hb-surface))}\
     html,body:not([text]){color:var(--hb-fg)}\
     body:not([link]) a:link,body:not([vlink]) a:visited{color:var(--hb-link)}\
     table,td,th{border-color:var(--hb-quote)}";

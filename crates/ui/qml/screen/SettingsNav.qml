@@ -63,6 +63,7 @@ T.Pane {
 
     background: Rectangle {
         color: Theme.navGround
+        GlassPane {}
         Separator {
             visible: !Theme.islands
             vertical: true

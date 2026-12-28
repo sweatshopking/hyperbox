@@ -26,6 +26,7 @@ Rectangle {
     property Item island: null
 
     color: islands ? Theme.navGround : Theme.canvas
+    GlassPane {}
 
     Rectangle {
         visible: frame.islands && frame.island !== null && frame.island.visible
@@ -35,6 +36,7 @@ Rectangle {
         height: frame.island?.height ?? 0
         radius: Theme.radiusMd
         color: Theme.island
+        GlassPane {}
     }
 
     GridLayout {

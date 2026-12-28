@@ -743,6 +743,8 @@ ColumnLayout {
         const quoted = text => `"${text.replace(/["\\]/g, "\\$&")}"`
         const body = Theme.text.body
         return [
+            // On a glass page the card shows through the mail.
+            ...(Glass.pagesOn ? ["--hb-paper:transparent"] : []),
             `--hb-surface:${rgb(Theme.surfaceCard)}`, `--hb-fg:${rgb(Theme.fg)}`, `--hb-muted:${rgb(Theme.fgMuted)}`, `--hb-subtle:${rgb(Theme.fgSubtle)}`,
             `--hb-link:${rgb(Theme.accent)}`, `--hb-quote:${rgb(Theme.controlOff)}`, `--hb-hover:${rgb(Theme.surfaceCardHover)}`, `--hb-pressed:${rgb(Theme.surfaceCardPressed)}`,
             `--hb-font:${quoted(body.font.family)}, sans-serif`, `--hb-size:${body.font.pixelSize}px`,

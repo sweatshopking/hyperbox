@@ -169,6 +169,13 @@ Window {
         property bool hideTitleBar: true
         // false: a mouse wheel notch moves at once, with no easing (WheelScroller).
         property bool smoothScrolling: true
+        // The glass look (crates/ui/qml/glass): glass menus, and the aurora behind the navigation.
+        property bool glassMenus: false
+        property bool glassSidebar: false
+        property bool glassPages: false
+        property int glassOpacity: 70 // 0 to 100, in steps of 5
+        property bool aurora: false
+        property int auroraGlow: 50 // 0 to 100, in steps of 5
         // The interface font (Appearance › Text): "" (Geist), "system" (the desktop's), or a family.
         property string font: ""
         // smaller | default | larger: the scale of every text size.
@@ -188,6 +195,12 @@ Window {
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
     Binding { target: Theme; property: "smoothScrolling"; value: appearanceSettings.smoothScrolling }
+    Binding { target: Glass; property: "menus"; value: appearanceSettings.glassMenus }
+    Binding { target: Glass; property: "sidebar"; value: appearanceSettings.glassSidebar }
+    Binding { target: Glass; property: "pages"; value: appearanceSettings.glassPages }
+    Binding { target: Glass; property: "opacity"; value: appearanceSettings.glassOpacity }
+    Binding { target: Glass; property: "aurora"; value: appearanceSettings.aurora }
+    Binding { target: Glass; property: "glow"; value: appearanceSettings.auroraGlow }
     // A saved family that is no longer installed draws in the default font.
     Binding {
         target: Theme

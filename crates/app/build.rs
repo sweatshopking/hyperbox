@@ -106,6 +106,7 @@ fn main() {
                     "qml/MailCommands.qml",
                     "qml/CommandCenter.qml",
                     "qml/CommandSource.qml",
+                    "qml/GlassSettings.qml",
                     "qml/GlobalCommands.qml",
                     "qml/ThemeState.qml",
                     "qml/TextEditorFlow.qml",
