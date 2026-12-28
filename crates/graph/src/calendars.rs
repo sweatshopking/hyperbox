@@ -1,17 +1,20 @@
-//! The calendars of the mailbox: `GET /me/calendars`, every page, and the primary calendar:
-//! `GET /me/calendar`.
+//! The calendars of the mailbox and the primary calendar (`GET /me/calendar`).
+//!
+//! `GET /me/calendars` lists the default calendar group only. A calendar in another group, such as
+//! one that another person shared, is only in `GET /me/calendarGroups/{id}/calendars`.
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::Graph;
 use crate::api::{self, Request};
-use crate::error::{self, Asked, Result};
+use crate::error::{self, Asked, Error, Result};
 use crate::event::{EmailAddress, MeetingProvider};
 
-/// Pages of the calendar list before Graph is called broken.
+/// Pages of one list before Graph is called broken.
 const MAX_PAGES: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,20 +52,49 @@ struct Wire {
     allowed_online_meeting_providers: Option<Vec<String>>,
 }
 
+#[derive(Deserialize)]
+struct Group {
+    id: String,
+}
+
 impl Graph {
-    /// Every calendar of the mailbox, in Graph's order.
+    /// Every calendar of the mailbox, each once: the default group's in Graph's order, then the
+    /// other groups'. An error in any list is an error of the whole: a list with a part missing
+    /// would delete the stored calendars of that part.
     pub async fn calendars(&self) -> Result<Vec<Calendar>> {
-        let mut url = self.api.url(&["me", "calendars"]);
+        let mut wires: Vec<Wire> = self.pages(&["me", "calendars"]).await?;
+        let groups: Vec<Group> = match self.pages(&["me", "calendarGroups"]).await {
+            // The mailbox has no groups to read: the default list is all there is.
+            Err(Error::Rejected(_) | Error::NotFound(_)) => Vec::new(),
+            groups => groups?,
+        };
+        for group in groups.iter().filter(|g| !g.id.is_empty()) {
+            match self
+                .pages(&["me", "calendarGroups", &group.id, "calendars"])
+                .await
+            {
+                Ok(more) => wires.extend::<Vec<Wire>>(more),
+                // Deleted since the list of groups was read.
+                Err(Error::NotFound(_)) => {}
+                Err(err) => return Err(err),
+            }
+        }
         let mut seen = HashSet::new();
-        let mut calendars = Vec::new();
+        wires.retain(|w| seen.insert(w.id.clone()));
+        Ok(wires.into_iter().map(calendar).collect())
+    }
+
+    /// Every page of a list.
+    async fn pages<T: DeserializeOwned>(&self, path: &[&str]) -> Result<Vec<T>> {
+        let mut url = self.api.url(path);
+        let mut seen = HashSet::new();
+        let mut items = Vec::new();
         for _ in 0..MAX_PAGES {
             let page = self.api.json(&Request::get(url, Asked::Read)).await?;
             let value = page.get("value").cloned().unwrap_or(Value::Null);
-            let wires: Vec<Wire> =
-                serde_json::from_value(value).map_err(|_| error::unreadable())?;
-            calendars.extend(wires.into_iter().map(calendar));
+            items.extend(serde_json::from_value::<Vec<T>>(value).map_err(|_| error::unreadable())?);
             let Some(next) = page.get("@odata.nextLink").and_then(Value::as_str) else {
-                return Ok(calendars);
+                return Ok(items);
             };
             url = api::graph_link(next).ok_or_else(error::foreign_link)?;
             if !seen.insert(url.to_string()) {

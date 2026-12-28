@@ -25,8 +25,11 @@ pub struct GraphFixture {
 
 impl GraphFixture {
     pub async fn start() -> Self {
+        let fake = FakeGraph::start().await;
+        // The cases count the reads of one calendar.
+        fake.state().calendars.retain(|c| c.is_default);
         Self {
-            fake: FakeGraph::start().await,
+            fake,
             writes: false,
         }
     }

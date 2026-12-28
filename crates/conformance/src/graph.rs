@@ -59,6 +59,8 @@ use crate::calendar_suite::Read;
 
 /// The API root Graph writes its links on.
 pub const ROOT: &str = "https://graph.microsoft.com/v1.0";
+/// The id of the calendar group `/me/calendars` lists.
+pub const DEFAULT_GROUP: &str = "group-default";
 /// The access token the fake takes.
 pub const TOKEN: &str = "fake-graph-token";
 /// A token the fake takes for the calendar, but without `Mail.Send`.
@@ -89,6 +91,8 @@ pub struct FakeCalendar {
     pub can_edit: bool,
     pub is_default: bool,
     pub providers: Vec<&'static str>,
+    /// The calendar group it is in; empty: the default group, the only one `/me/calendars` lists.
+    pub group: String,
 }
 
 impl FakeCalendar {
@@ -100,6 +104,7 @@ impl FakeCalendar {
             can_edit: true,
             is_default: false,
             providers: vec!["teamsForBusiness"],
+            group: String::new(),
         }
     }
 }
@@ -166,6 +171,10 @@ pub struct GraphState {
     pub calendars: Vec<FakeCalendar>,
     /// Calendars per page of the list.
     pub calendar_page: usize,
+    /// The list of calendar groups answers this status.
+    pub groups_refused: Option<u16>,
+    /// A read lists each series' master too, as personal accounts do.
+    pub masters_listed: bool,
     /// Events by immutable id.
     pub events: BTreeMap<String, FakeEvent>,
     pub version: u64,
@@ -694,7 +703,13 @@ fn answer(
         ("POST", ["v1.0", "me", "sendMail"]) => {
             send_mail(state, request, token == Some(CALENDAR_ONLY_TOKEN))
         }
-        ("GET", ["v1.0", "me", "calendars"]) => calendars(state, &query),
+        ("GET", ["v1.0", "me", "calendars"]) => calendars(state, &query, "", "me/calendars"),
+        ("GET", ["v1.0", "me", "calendarGroups"]) => calendar_groups(state),
+        ("GET", ["v1.0", "me", "calendarGroups", group, "calendars"]) => {
+            let list = format!("me/calendarGroups/{group}/calendars");
+            let group = if *group == DEFAULT_GROUP { "" } else { *group };
+            calendars(state, &query, group, &list)
+        }
         ("GET", ["v1.0", "me", "calendar"]) => {
             match state.calendars.iter().find(|c| c.is_default) {
                 Some(c) => Reply::new(200).set_body_json(calendar_json(c, true)),
@@ -836,14 +851,42 @@ fn in_calendar(state: &GraphState, calendar: &str, id: &str) -> bool {
     live(state, id).is_some_and(|e| e.calendar == calendar)
 }
 
-fn calendars(state: &GraphState, query: &HashMap<String, String>) -> Reply {
+fn calendar_groups(state: &GraphState) -> Reply {
+    if let Some(status) = state.groups_refused {
+        return error(status, "ErrorInvalidRequest");
+    }
+    let mut ids = vec![DEFAULT_GROUP];
+    for c in &state.calendars {
+        if !c.group.is_empty() && !ids.contains(&c.group.as_str()) {
+            ids.push(&c.group);
+        }
+    }
+    let value: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({ "id": id, "name": id }))
+        .collect();
+    Reply::new(200).set_body_json(json!({ "value": value }))
+}
+
+/// The calendars of `group`; `list` is the path of the list, for its page links.
+fn calendars(
+    state: &GraphState,
+    query: &HashMap<String, String>,
+    group: &str,
+    list: &str,
+) -> Reply {
+    let all: Vec<&FakeCalendar> = state
+        .calendars
+        .iter()
+        .filter(|c| c.group == group)
+        .collect();
     let from: usize = query
         .get("$skiptoken")
         .and_then(|t| t.strip_prefix('c'))
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);
-    let to = (from + state.calendar_page).min(state.calendars.len());
-    let value: Vec<Value> = state.calendars[from.min(to)..to]
+    let to = (from + state.calendar_page).min(all.len());
+    let value: Vec<Value> = all[from.min(to)..to]
         .iter()
         .map(|c| {
             let flag = match &state.default_flags {
@@ -854,8 +897,8 @@ fn calendars(state: &GraphState, query: &HashMap<String, String>) -> Reply {
         })
         .collect();
     let mut page = json!({ "value": value });
-    if to < state.calendars.len() {
-        page["@odata.nextLink"] = format!("{ROOT}/me/calendars?$skiptoken=c{to}").into();
+    if to < all.len() {
+        page["@odata.nextLink"] = format!("{ROOT}/{list}?$skiptoken=c{to}").into();
     }
     Reply::new(200).set_body_json(page)
 }
@@ -996,7 +1039,8 @@ fn first(state: &GraphState, calendar: &str, window: (String, String)) -> Round 
     let entries = state
         .events
         .values()
-        .filter(|e| e.calendar == calendar && !e.deleted && e.kind() != "seriesMaster")
+        .filter(|e| e.calendar == calendar && !e.deleted)
+        .filter(|e| state.masters_listed || e.kind() != "seriesMaster")
         .filter(|e| inside(e, &window))
         .map(|e| e.json.clone())
         .collect();
@@ -1015,7 +1059,7 @@ fn changes(state: &GraphState, link: DeltaLink) -> Round {
         .events
         .iter()
         .filter(|(_, e)| e.calendar == link.calendar && e.version > link.version)
-        .filter(|(_, e)| e.kind() != "seriesMaster")
+        .filter(|(_, e)| state.masters_listed || e.kind() != "seriesMaster")
         .map(|(id, e)| {
             if e.deleted || !inside(e, &link.window) {
                 json!({ "id": id, "@removed": { "reason": "deleted" } })

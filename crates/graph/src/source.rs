@@ -1,5 +1,5 @@
 //! [`Graph`] as the engine's calendar source (contract v15, docs/adr/0016 D5): the
-//! read of the primary calendar through `calendarView/delta`, one engine page per Graph page.
+//! read of the mailbox's calendars through `calendarView/delta`, one engine page per Graph page.
 //! The writes are in `put.rs`.
 //!
 //! - Keys: an event is keyed by its own immutable id, except an event that Hyperbox made: its
@@ -8,11 +8,12 @@
 //!   source keeps, in memory, the Graph id of each such key it read or made (a removal names
 //!   the Graph id only), and the cursor marks a calendar that has them, as for series below.
 //!
-//! - Primary calendar only: Microsoft documents `calendarView/delta` on v1.0 only for
-//!   `/me/calendarView` (event: delta, page updated 2026-05-14). So `calendars` lists the
-//!   primary calendar alone, read from `GET /me/calendar`: the `isDefaultCalendar` flags of the
-//!   list can be missing (an empty list would delete the stored calendar) or be on a shared
-//!   calendar too (its rows would be the primary's again). `changes` refuses any other id.
+//! - Calendars: the primary one first, read from `GET /me/calendar` (the `isDefaultCalendar`
+//!   flags of the list can be missing or be on a shared calendar too), then every other one of
+//!   the mailbox (`calendars.rs`), such as the family calendar and those that people shared.
+//!   The primary is read through `/me/calendarView/delta`, each other one through its own
+//!   `/me/calendars/{id}/calendarView/delta`. The others are read only here: `writable`
+//!   refuses any id but the primary's.
 //! - The cursor holds the window, the step and Graph's link: a `nextLink` of a `Window` or a
 //!   `Delta` page set, or the `deltaLink` of a finished one. A cursor for another window, or one
 //!   whose link left Graph's root, starts a `Window` snapshot of the engine's window.
@@ -57,7 +58,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use hyperbox_core::contract::calendar::{
@@ -111,7 +112,17 @@ impl CalendarSource for Graph {
         Box::pin(async move {
             let primary = self.primary().await.map_err(|e| self.contract(e))?;
             let _ = self.primary_id.set(primary.id.clone());
-            Ok(vec![info(primary)])
+            let others = match Graph::calendars(self).await {
+                // The mailbox does not give its list: the primary calendar is all there is.
+                Err(Error::Rejected(_) | Error::NotFound(_)) => Vec::new(),
+                others => others.map_err(|e| self.contract(e))?,
+            };
+            let others = others
+                .into_iter()
+                .filter(|c| !c.id.is_empty() && c.id != primary.id)
+                .map(other_info)
+                .collect::<Vec<_>>();
+            Ok(std::iter::once(info(primary)).chain(others).collect())
         })
     }
 
@@ -122,12 +133,12 @@ impl CalendarSource for Graph {
         cursor: Option<&'a CalendarCursor>,
     ) -> BoxFuture<'a, contract::Result<CalendarPage>> {
         Box::pin(async move {
-            if calendar != self.primary_id().await.map_err(|e| self.contract(e))? {
-                return Err(contract::Error::Rejected(
-                    "Hyperbox reads only the primary Outlook calendar".into(),
-                ));
-            }
-            self.read(window, cursor)
+            let primary = self.primary_id().await.map_err(|e| self.contract(e))?;
+            let place = Place {
+                calendar,
+                primary: calendar == primary,
+            };
+            self.read(place, window, cursor)
                 .await
                 .map_err(|e| self.contract(e))
         })
@@ -204,6 +215,22 @@ fn info(calendar: Calendar) -> CalendarInfo {
     }
 }
 
+/// Any calendar but the primary one: shown, never changed (`writable` refuses it).
+fn other_info(calendar: Calendar) -> CalendarInfo {
+    CalendarInfo {
+        primary: false,
+        writable: false,
+        ..info(calendar)
+    }
+}
+
+/// The calendar a read is of.
+#[derive(Debug, Clone, Copy)]
+struct Place<'a> {
+    calendar: &'a str,
+    primary: bool,
+}
+
 /// Where a page set is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -231,7 +258,7 @@ impl Step {
     }
 }
 
-/// The engine's cursor of the primary calendar.
+/// The engine's cursor of one calendar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Position {
     window: Span,
@@ -450,37 +477,50 @@ impl Graph {
     }
 
     pub(crate) fn memo(&self) -> MutexGuard<'_, Memo> {
-        self.series
+        lock(&self.series)
+    }
+
+    /// What the source remembers of the series of the calendar at `place`: each calendar has its
+    /// own, as a page set of one starts the memory again.
+    fn memory(&self, place: Place<'_>) -> Arc<Mutex<Memo>> {
+        if place.primary {
+            return self.series.clone();
+        }
+        let mut others = self
+            .others
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        others.entry(place.calendar.to_owned()).or_default().clone()
     }
 
     async fn read(
         &self,
+        place: Place<'_>,
         window: &CalendarRange,
         cursor: Option<&CalendarCursor>,
     ) -> Result<CalendarPage> {
         let window = span(window)?;
+        let memory = self.memory(place);
         let mut at = match cursor
             .and_then(Position::decode)
             .filter(|at| at.window == window)
         {
             Some(at) => at,
-            None => self.snapshot(window, vec![window.end]),
+            None => snapshot(&memory, window, vec![window.end]),
         };
         loop {
             // A page set in parts that this process did not begin: the removals it held are
             // lost, so it starts again.
             if at.parts.len() > 1
                 && at.step != Step::Done
-                && self.memo().round.as_ref().map(|r| r.id) != Some(at.round)
+                && lock(&memory).round.as_ref().map(|r| r.id) != Some(at.round)
             {
-                at = self.snapshot(window, at.ends());
+                at = snapshot(&memory, window, at.ends());
             }
             if at.step == Step::Done {
                 at.step = Step::Delta;
                 at.round = new_round();
-                let mut memo = self.memo();
+                let mut memo = lock(&memory);
                 memo.masters.clear();
                 memo.round = Some(Round::new(at.round));
             }
@@ -492,7 +532,12 @@ impl Graph {
                 Some(link) => link.clone(),
                 None => {
                     let part = at.part();
-                    let mut url = self.api.url(&["me", "calendarView", "delta"]);
+                    let mut url = if place.primary {
+                        self.api.url(&["me", "calendarView", "delta"])
+                    } else {
+                        self.api
+                            .url(&["me", "calendars", place.calendar, "calendarView", "delta"])
+                    };
                     url.query_pairs_mut()
                         .append_pair("startDateTime", &part.start.to_string())
                         .append_pair("endDateTime", &part.end.to_string());
@@ -509,7 +554,7 @@ impl Graph {
                         return Err(error::find_limit());
                     }
                     if coverage == Coverage::Delta {
-                        at = self.snapshot(window, at.ends());
+                        at = snapshot(&memory, window, at.ends());
                     }
                     continue;
                 }
@@ -518,18 +563,18 @@ impl Graph {
             let mut raw = parse_page(&body)?;
             if coverage == Coverage::Delta
                 && at.series
-                && !self.memo().knows_removals(&window, &raw)
+                && !lock(&memory).knows_removals(&window, &raw)
             {
-                at = self.snapshot(window, at.ends());
+                at = snapshot(&memory, window, at.ends());
                 continue;
             }
             let last_part = at.at + 1 == at.parts.len();
             if at.parts.len() > 1 {
                 let last = !raw.more && last_part;
-                self.memo().hold(&mut raw, last);
+                lock(&memory).hold(&mut raw, last);
             }
             let wanted: BTreeSet<String> = {
-                let memo = self.memo();
+                let memo = lock(&memory);
                 raw.said
                     .iter()
                     .filter_map(|(id, said)| match said {
@@ -544,13 +589,12 @@ impl Graph {
             };
             let mut fetched = Vec::with_capacity(wanted.len());
             if !wanted.is_empty() {
-                let calendar = self.primary_id().await?.to_owned();
                 for series in wanted {
-                    let master = self.series_master(&calendar, &series).await?;
+                    let master = self.series_master(place.calendar, &series).await?;
                     fetched.push((series, master));
                 }
             }
-            let mut memo = self.memo();
+            let mut memo = lock(&memory);
             let mut page = assemble(raw, &mut memo, &fetched);
             at.series = at.series
                 || !memo.keys.is_empty()
@@ -589,18 +633,6 @@ impl Graph {
         }
     }
 
-    /// A new `Window` snapshot of `window` in parts that end at `ends`: the memory of series
-    /// starts again, filling for this window.
-    fn snapshot(&self, window: Span, ends: Vec<Timestamp>) -> Position {
-        let at = Position::snapshot(window, ends);
-        *self.memo() = Memo {
-            filling: Some(window),
-            round: Some(Round::new(at.round)),
-            ..Memo::default()
-        };
-        at
-    }
-
     /// The master of `series`, read once per page set.
     async fn series_master(&self, calendar: &str, series: &str) -> Result<Master> {
         let request = self.event_request(calendar, series);
@@ -619,6 +651,24 @@ impl Graph {
             },
         }
     }
+}
+
+/// A new `Window` snapshot of `window` in parts that end at `ends`: the memory of series
+/// starts again, filling for this window.
+fn snapshot(memory: &Mutex<Memo>, window: Span, ends: Vec<Timestamp>) -> Position {
+    let at = Position::snapshot(window, ends);
+    *lock(memory) = Memo {
+        filling: Some(window),
+        round: Some(Round::new(at.round)),
+        ..Memo::default()
+    };
+    at
+}
+
+fn lock(memory: &Mutex<Memo>) -> MutexGuard<'_, Memo> {
+    memory
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// What the source keeps in memory of series. Never stored: after a restart it is empty.

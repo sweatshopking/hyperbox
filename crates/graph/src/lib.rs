@@ -12,7 +12,7 @@
 //! - [`GraphMail`] (`mail/`): Microsoft mail: the folders and the headers-first sync with a
 //!   `messages/delta` link per folder, bodies and attachments as MIME, and
 //!   its `MailSubmission` through `sendMail`.
-//! - `CalendarSource for Graph` (`source.rs`): the engine's read of the primary calendar,
+//! - `CalendarSource for Graph` (`source.rs`): the engine's read of the calendars,
 //!   one Graph delta page per engine page, with series masters converted to RRULE
 //!   where the pattern maps (`recurrence.rs`), and its writes (`put.rs`): `put`,
 //!   `delete` and `respond`, with RRULE written back as `patternedRecurrence`.
@@ -64,7 +64,9 @@ pub struct Graph {
     /// The id of the primary calendar once read: it never changes for a mailbox.
     primary_id: OnceLock<String>,
     /// What the calendar source read of series masters and their occurrences (`source.rs`).
-    series: Mutex<source::Memo>,
+    series: Arc<Mutex<source::Memo>>,
+    /// The same for each other calendar, by its id.
+    others: Mutex<std::collections::HashMap<String, Arc<Mutex<source::Memo>>>>,
     /// The account's address: its own attendee entry is the one it answers with.
     address: String,
     /// The `transactionId`s of the creates this process sent (`put.rs`): a second try of one
@@ -81,7 +83,8 @@ impl Graph {
         Ok(Self {
             api: api::Api::new(token, None, limit)?,
             primary_id: OnceLock::new(),
-            series: Mutex::default(),
+            series: Arc::default(),
+            others: Mutex::default(),
             address: String::new(),
             sent: Mutex::default(),
             consent_page: None,
@@ -128,7 +131,8 @@ impl Graph {
         Ok(Self {
             api: api::Api::new(token, Some(origin), limit)?,
             primary_id: OnceLock::new(),
-            series: Mutex::default(),
+            series: Arc::default(),
+            others: Mutex::default(),
             address: String::new(),
             sent: Mutex::default(),
             consent_page: None,

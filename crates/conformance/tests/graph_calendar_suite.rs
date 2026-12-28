@@ -1,11 +1,11 @@
 //! The calendar conformance suite on the Graph source and [`GraphFixture`], and the Graph cases
 //! beyond it: the request shape, server instances, an event that does not read (no sweep), an
 //! outage on every page, `syncStateNotFound`, a throttled page, a page link off Graph, and an
-//! event moved out of the window, a tenant without consent, and the primary calendar alone.
+//! event moved out of the window, a tenant without consent, and another calendar beside the primary.
 use std::collections::BTreeMap;
 
 use hyperbox_conformance::calendar_suite::{CalendarFixture, Read, Run};
-use hyperbox_conformance::graph::{Expiry, series};
+use hyperbox_conformance::graph::{Expiry, FakeCalendar, series};
 use hyperbox_conformance::graph_calendar::{GraphFixture, MAIN};
 use std::time::Duration;
 
@@ -326,18 +326,30 @@ async fn a_failed_primary_read_is_server_and_keeps_the_rows() {
     run.stop().await;
 }
 
-/// `changes` for a calendar that is not the primary is refused before any delta read: the
-/// primary's events can never be written into another calendar.
+/// Another calendar of the mailbox, such as the family calendar, syncs beside the primary: its
+/// events are its own, and one that cannot be read leaves the primary's alone.
 #[tokio::test]
-async fn changes_of_another_calendar_are_refused_without_a_read() {
+async fn another_calendar_syncs_beside_the_primary() {
     let f = GraphFixture::start().await;
+    f.fake
+        .state()
+        .calendars
+        .push(FakeCalendar::new("cal-family", "Family"));
     f.put("a", "A", now_ms() + DAY_MS);
     let window = calendar_window(now_ms()).unwrap();
-    let err = CalendarSource::changes(&f.graph(), "cal-shared", &window, None)
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    assert_eq!(f.reads(), [Read::Snapshot, Read::Snapshot]);
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+
+    let page = CalendarSource::changes(&f.graph(), "cal-family", &window, None)
         .await
-        .unwrap_err();
-    assert!(matches!(err, Error::Rejected(_)), "{err:?}");
-    assert!(f.reads().is_empty());
+        .unwrap();
+    assert!(
+        page.items.is_empty(),
+        "the primary's events are not its own"
+    );
+    run.stop().await;
 }
 
 /// The parts of a stored cursor (`graph4`): one for each `startDateTime` boundary it keeps.
